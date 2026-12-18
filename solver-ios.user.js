@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Solver — помічник для тестів (iOS Safari)
 // @namespace    https://github.com/arewfast535-wq/Solver
-// @version      0.6.2
+// @version      0.6.3
 // @description  Плаваюча кнопка на сторінці тесту: читає питання і варіанти зі сторінки та показує літеру правильної відповіді.
 // @match        https://naurok.com.ua/*
 // @match        https://*.naurok.com.ua/*
@@ -26,7 +26,7 @@
   var SOLVER_TOKEN = '';
   // Має збігатися з @version у шапці: сервер показує цю версію в адмінці й
   // може заблокувати старі скрипти, вимагаючи перевстановити актуальний.
-  var SCRIPT_VERSION = '0.6.2';
+  var SCRIPT_VERSION = '0.6.3';
 
   // Anonymous usage statistics (same dashboard as Android): a random install
   // id kept in localStorage, install/daily-open pings, and the server records
@@ -750,7 +750,11 @@
       body: JSON.stringify(body)
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
-        if (!r.ok) throw new Error('provider failed (' + r.status + ')');
+        if (!r.ok) {
+          var detail = (j && j.error && (j.error.message || j.error)) || (j && j.message) || '';
+          if (typeof detail !== 'string') { try { detail = JSON.stringify(detail); } catch (e5) { detail = ''; } }
+          throw new Error(r.status + (detail ? ' ' + detail : ''));
+        }
         var content = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
         var parsed = parseModelJson(content);
         var normalized = normalizeAnswer(parsed, optionTexts);
@@ -820,8 +824,15 @@
     }
     var page = pageText();
     var promise = useDirectProvider()
-      ? solveViaProvider(question, optionTexts, page).catch(function () {
-          return solveViaWorker(question, optionTexts, page);
+      ? solveViaProvider(question, optionTexts, page).catch(function (pe) {
+          var pmsg = pe && pe.message === 'Failed to fetch'
+            ? 'мережа/CORS (запит заблоковано)'
+            : (pe && pe.message) || 'невідома помилка';
+          return solveViaWorker(question, optionTexts, page).catch(function (we) {
+            var err = new Error('Ваш ключ: ' + pmsg + '\n\nСервер: ' + ((we && we.message) || ''));
+            err.code = '';
+            throw err;
+          });
         })
       : solveViaWorker(question, optionTexts, page);
 
@@ -846,7 +857,7 @@
           clearAnswerCache();
           if (!isBlockNoticeSnoozed()) showBlockedNotice(e.message || 'Доступ обмежено', e.code);
         } else if (!ghostHideToast()) {
-          showToast(e.message === 'Failed to fetch' ? 'Немає зв’язку із сервером' : e.message, 4500, true);
+          showToast(e.message === 'Failed to fetch' ? 'Немає зв’язку із сервером' : e.message, 14000, true);
         }
         revertPill();
       })
@@ -1264,7 +1275,7 @@
       /* toast */
       '#solver-toast{position:fixed;left:50%;bottom:calc(104px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:9px;max-width:calc(100vw - 32px);padding:10px 16px 10px 12px;border-radius:999px;background:linear-gradient(160deg,rgba(44,52,80,.86),rgba(14,17,28,.93));backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);border:1px solid rgba(255,255,255,.16);box-shadow:0 16px 38px rgba(6,10,28,.40),inset 0 1px 0 rgba(255,255,255,.22);color:#fff;font:600 13.5px/1.32 system-ui,sans-serif;z-index:2147483647;animation:solverToastIn .24s cubic-bezier(.2,.9,.25,1.1);}' +
       '#solver-toast.solver-toast-error{border-color:rgba(248,113,113,.45);background:linear-gradient(160deg,rgba(58,34,44,.92),rgba(18,14,22,.95));}' +
-      '#solver-toast>span:last-child{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;text-align:left;}' +
+      '#solver-toast>span:last-child{overflow:hidden;display:-webkit-box;-webkit-line-clamp:9;-webkit-box-orient:vertical;text-align:left;white-space:pre-line;overflow-wrap:anywhere;}' +
       '.solver-toast-dot{width:8px;height:8px;border-radius:50%;background:linear-gradient(135deg,#34D399,#10B981);flex:0 0 8px;box-shadow:0 0 10px rgba(52,211,153,.65);}' +
       '#solver-toast.solver-toast-error .solver-toast-dot{background:linear-gradient(135deg,#FCA5A5,#F87171);box-shadow:0 0 10px rgba(248,113,113,.6);}' +
       /* blocking / access-closed notice */
